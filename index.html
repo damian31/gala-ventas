@@ -47,6 +47,12 @@ section[hidden]{display:none}
 .fila{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:10px}
 .fila>*{flex:1 1 160px}
 .monto{font-size:34px;font-weight:800;min-height:72px}
+.tick{border:1px solid var(--line);border-radius:14px;margin-top:12px}
+.tick .it{display:grid;grid-template-columns:minmax(0,1fr) 130px 44px;gap:8px;align-items:center;padding:8px 10px;border-bottom:1px solid var(--line)}
+.tick .it:last-child{border-bottom:0}
+.tick .it input{min-height:44px;text-align:right;font-weight:700}
+.tick .tot{display:flex;justify-content:space-between;padding:10px 12px;font-weight:800;font-size:18px;background:var(--card);border-radius:0 0 14px 14px}
+.totbig{font-size:34px;font-weight:800}
 .res{position:sticky;top:12px;background:var(--card);border-radius:16px;padding:18px}
 .res dl{margin:0 0 14px;display:grid;grid-template-columns:auto minmax(0,1fr);gap:6px 12px}
 .res dt{color:var(--mute)}.res dd{margin:0;font-weight:700;text-align:right}
@@ -114,23 +120,31 @@ tfoot td{font-weight:800;border-bottom:0}
   <div class="venta">
     <div>
       <div class="paso"><h2><b>1</b>¿Quién vende?</h2><div class="grid" id="vends"></div></div>
-      <div class="paso"><h2><b>2</b>Producto</h2>
+      <div class="paso"><h2><b>2</b>Productos de la venta</h2>
+        <div class="nota" style="margin:-4px 0 10px">Toca cada producto para agregarlo. Puedes agregar varios y cambiar su precio en la lista.</div>
         <div class="fila"><input id="buscar" type="search" placeholder="Buscar producto…" autocomplete="off"></div>
         <div class="grid prods" id="prods"></div>
         <div class="fila" style="margin-top:10px">
-          <input id="prodLibre" placeholder="Producto (se llena al tocar uno de la lista, o escríbelo)" autocomplete="off">
-          <input id="talla" placeholder="Talla (opcional)" autocomplete="off" style="flex:0 1 160px">
+          <input id="talla" placeholder="Talla (opcional, antes de tocar el producto)" autocomplete="off">
+        </div>
+        <div class="fila">
+          <input id="prodLibre" placeholder="Otro producto (escríbelo)" autocomplete="off">
+          <input id="precioLibre" type="number" inputmode="decimal" min="0" step="0.01" placeholder="Precio" style="flex:0 1 130px">
+          <button id="addLibre" type="button" style="flex:0 0 auto">Agregar</button>
+        </div>
+        <div class="tick" id="ticket"></div>
+        <div style="display:none">
         </div>
       </div>
       <div class="paso"><h2><b>3</b>Método de pago</h2><div class="grid" id="metodos"></div></div>
-      <div class="paso"><h2><b>4</b>Cantidad cobrada</h2>
-        <input id="monto" class="monto" type="number" inputmode="decimal" min="0" step="0.01" placeholder="$0.00">
+      <div class="paso"><h2><b>4</b>Total cobrado</h2>
+        <div class="totbig" id="monto">$0.00</div><div class="nota">Es la suma de los productos. Para un descuento, cambia el precio en la lista.</div>
       </div>
     </div>
     <aside class="res">
       <h3>Esta venta</h3>
       <div class="big" id="rMonto">$0.00</div>
-      <dl><dt>Vendedor</dt><dd id="rVend">—</dd><dt>Producto</dt><dd id="rProd">—</dd><dt>Pago</dt><dd id="rMet">—</dd></dl>
+      <dl><dt>Vendedor</dt><dd id="rVend">—</dd><dt>Productos</dt><dd id="rProd">—</dd><dt>Pago</dt><dd id="rMet">—</dd></dl>
       <button id="registrar" disabled>Registrar venta</button>
       <div id="falta" class="nota" style="margin-top:8px;text-align:center"></div>
       <div class="hoyv" id="hoyv"></div>
@@ -207,7 +221,7 @@ tfoot td{font-weight:800;border-bottom:0}
 (function(){
 var METS=[['efectivo','Efectivo'],['tarjeta','Tarjeta'],['transferencia','Transferencia']];
 var E={hoy:'',vendedores:['Dora','Valeria','Karolina','Uriel'],productos:[],ventas:[],gastos:[],fondo:0,historial:[]};
-var st={vend:null,prod:null,met:null,tab:'venta'};
+var st={vend:null,items:[],met:null,tab:'venta'};
 var ocupado=0,enviando=false,CLAVE=null,HIST=[];
 /* ---- Respaldo local: cada venta se guarda primero en el dispositivo ---- */
 function lee(k,d){try{var v=localStorage.getItem(k);return v?JSON.parse(v):d}catch(e){return d}}
@@ -250,8 +264,11 @@ function srv(nombre,args,ok){
 }
 function aplica(est){E=est;E.hoy=ahora().fecha;escribe('gala_estado',est);renderTodo()}
 function ventasConPend(){var ids={};E.ventas.forEach(function(v){ids[v.id]=1});
-  return E.ventas.concat(PEND.filter(function(p){return !ids[p.id]}).map(function(p){return {id:p.id,fecha:p.fecha,hora:p.hora,vendedor:p.vendedor,producto:p.producto,talla:p.talla,
-    efectivo:p.metodo==='efectivo'?p.monto:0,tarjeta:p.metodo==='tarjeta'?p.monto:0,transferencia:p.metodo==='transferencia'?p.monto:0,dispositivo:p.dispositivo,pendiente:true}}))}
+  var out=[];PEND.forEach(function(p){var its=p.items||[{producto:p.producto,talla:p.talla,monto:p.monto}];
+    its.forEach(function(it,i){var id=p.items?p.id+'-'+(i+1):p.id;if(ids[id])return;
+      out.push({id:id,ticket:p.id,fecha:p.fecha,hora:p.hora,vendedor:p.vendedor,producto:it.producto,talla:it.talla,
+        efectivo:p.metodo==='efectivo'?it.monto:0,tarjeta:p.metodo==='tarjeta'?it.monto:0,transferencia:p.metodo==='transferencia'?it.monto:0,dispositivo:p.dispositivo,pendiente:true})})});
+  return E.ventas.concat(out)}
 function enviarPendientes(){
   if(enviando||!PEND.length)return;enviando=true;var v=PEND[0];
   api('registrarVenta',[v]).then(function(est){
@@ -278,10 +295,19 @@ $('metodos').innerHTML=METS.map(function(m){return '<button class="opt" data-m="
 $('vends').addEventListener('click',function(e){var b=e.target.closest('[data-v]');if(b){st.vend=b.dataset.v;pintaVenta()}});
 $('metodos').addEventListener('click',function(e){var b=e.target.closest('[data-m]');if(b){st.met=b.dataset.m;pintaVenta()}});
 $('prods').addEventListener('click',function(e){var b=e.target.closest('[data-i]');if(!b)return;var p=E.productos[+b.dataset.i];
-  st.prod=p.nombre;$('prodLibre').value=p.nombre;if(p.precio)$('monto').value=p.precio;pintaVenta();if(!p.precio)$('monto').focus()});
-$('prodLibre').addEventListener('input',function(){st.prod=$('prodLibre').value.trim()||null;pintaVenta()});
+  agregaItem(p.nombre,p.precio)});
+function agregaItem(nombre,precio){st.items.push({producto:nombre,talla:$('talla').value.trim(),precio:Math.round((+precio||0)*100)/100});$('talla').value='';
+  renderTicket();pintaVenta();toast('Agregado: '+nombre);
+  if(!(precio>0)){var ins=document.querySelectorAll('#ticket input');if(ins.length)ins[ins.length-1].focus()}}
+$('addLibre').addEventListener('click',function(){var n=$('prodLibre').value.trim();if(!n){$('prodLibre').focus();return}
+  agregaItem(n,parseFloat($('precioLibre').value)||0);$('prodLibre').value='';$('precioLibre').value=''});
+function totalTicket(){return Math.round(st.items.reduce(function(a,x){return a+(+x.precio||0)},0)*100)/100}
+function renderTicket(){$('ticket').innerHTML=st.items.length?st.items.map(function(x,i){return '<div class="it"><div><b>'+esc(x.producto)+'</b>'+(x.talla?'<span class="dsp">Talla '+esc(x.talla)+'</span>':'')+'</div><input type="number" inputmode="decimal" min="0" step="0.01" data-pi="'+i+'" value="'+(x.precio||'')+'" placeholder="$" aria-label="Precio de '+esc(x.producto)+'"><button class="x" data-qi="'+i+'" aria-label="Quitar">✕</button></div>'}).join('')+'<div class="tot"><span>'+st.items.length+' producto(s)</span><span id="tTot">'+$$(totalTicket())+'</span></div>'
+  :'<div class="vacio" style="padding:10px 12px">Aún no hay productos en esta venta.</div>'}
+$('ticket').addEventListener('input',function(e){var i=e.target.dataset.pi;if(i==null)return;st.items[+i].precio=Math.round((parseFloat(e.target.value)||0)*100)/100;var t=$('tTot');if(t)t.textContent=$$(totalTicket());pintaVenta()});
+$('ticket').addEventListener('click',function(e){var b=e.target.closest('[data-qi]');if(!b)return;st.items.splice(+b.dataset.qi,1);renderTicket();pintaVenta()});
 $('buscar').addEventListener('input',renderProds);
-$('monto').addEventListener('input',pintaVenta);$('talla').addEventListener('input',pintaVenta);
+
 
 function renderProds(){var s=$('buscar').value.trim().toLowerCase();var h='';
   E.productos.forEach(function(p,i){if(!s||p.nombre.toLowerCase().indexOf(s)>=0)h+='<button class="opt" data-i="'+i+'">'+esc(p.nombre)+'<small>'+$$(p.precio)+'</small></button>'});
@@ -289,24 +315,24 @@ function renderProds(){var s=$('buscar').value.trim().toLowerCase();var h='';
 function pintaVenta(){
   $('vends').innerHTML=E.vendedores.map(function(v){return '<button class="opt" data-v="'+esc(v)+'" aria-pressed="'+(v===st.vend)+'">'+esc(v)+'</button>'}).join('');
   document.querySelectorAll('#metodos .opt').forEach(function(b){b.setAttribute('aria-pressed',b.dataset.m===st.met)});
-  document.querySelectorAll('#prods .opt').forEach(function(b){var p=E.productos[+b.dataset.i];b.setAttribute('aria-pressed',!!p&&p.nombre===$('prodLibre').value.trim())});
-  var m=parseFloat($('monto').value),t=$('talla').value.trim();
-  $('rVend').textContent=st.vend||'—';$('rProd').textContent=st.prod?st.prod+(t?' · T'+t:''):'—';
+  var m=totalTicket();$('monto').textContent=$$(m);
+  $('rVend').textContent=st.vend||'—';$('rProd').textContent=st.items.length?st.items.map(function(x){return x.producto}).join(', '):'—';
   $('rMet').textContent=st.met?METS.filter(function(x){return x[0]===st.met})[0][1]:'—';$('rMonto').textContent=$$(m||0);
-  var falta=[];if(!st.vend)falta.push('vendedor');if(!st.prod)falta.push('producto');if(!st.met)falta.push('método de pago');if(!(m>0))falta.push('cantidad cobrada');
+  var falta=[];if(!st.vend)falta.push('vendedor');if(!st.items.length)falta.push('productos');if(st.items.some(function(x){return !(x.precio>0)}))falta.push('precio de cada producto');if(!st.met)falta.push('método de pago');
   $('registrar').disabled=falta.length>0;
   $('falta').textContent=falta.length?'Falta: '+falta.join(', '):'';
 }
 $('registrar').addEventListener('click',function(){
-  var m=parseFloat($('monto').value);if(!(st.vend&&st.prod&&st.met&&m>0))return;
+  var m=totalTicket();if(!(st.vend&&st.items.length&&st.met&&m>0)||st.items.some(function(x){return !(x.precio>0)}))return;
   if(!DISP){pideDisp();return}
   var a=ahora();
-  var v={id:'V'+Date.now()+Math.floor(Math.random()*1000),fecha:a.fecha,hora:a.hora,vendedor:st.vend,producto:st.prod,talla:$('talla').value.trim(),metodo:st.met,monto:Math.round(m*100)/100,dispositivo:DISP};
-  PEND.push(v);RESP.push({id:v.id,fecha:v.fecha,hora:v.hora,vendedor:v.vendedor,producto:v.producto+(v.talla?' · T'+v.talla:''),metodo:v.metodo,monto:v.monto,dispositivo:v.dispositivo,enviado:false});
+  var v={id:'V'+Date.now()+Math.floor(Math.random()*1000),fecha:a.fecha,hora:a.hora,vendedor:st.vend,metodo:st.met,monto:m,dispositivo:DISP,
+    items:st.items.map(function(x){return {producto:x.producto,talla:x.talla,monto:x.precio}})};
+  PEND.push(v);RESP.push({id:v.id,fecha:v.fecha,hora:v.hora,vendedor:v.vendedor,producto:v.items.map(function(x){return x.producto+(x.talla?' T'+x.talla:'')+' '+$$(x.monto)}).join(' + '),metodo:v.metodo,monto:v.monto,dispositivo:v.dispositivo,enviado:false});
   if(RESP.length>1000)RESP=RESP.slice(-1000);
   var ok=escribe('gala_pend',PEND)&&escribe('gala_resp',RESP);
   toast(ok?'Venta guardada: '+v.vendedor+' · '+$$(v.monto):'Venta en envío. Ojo: este navegador no permite respaldo local.');
-  st.prod=null;st.met=null;$('monto').value='';$('prodLibre').value='';$('talla').value='';$('buscar').value='';
+  st.items=[];st.met=null;$('prodLibre').value='';$('precioLibre').value='';$('talla').value='';$('buscar').value='';renderTicket();
   renderTodo();enviarPendientes();
 });
 function renderHoyV(){var vs=ventasConPend().filter(function(v){return v.fecha===E.hoy});
@@ -373,7 +399,7 @@ function renderTodo(){$('hoy').textContent=fLarga(E.hoy||ahora().fecha);renderPe
   if(st.tab==='corte')renderCorte();if(st.tab==='historial'&&$('hDet').hidden)renderHist()}
 
 /* Arranque y sincronización entre tablets cada 30 s */
-pintaDisp();if(!DISP)pideDisp();
+renderTicket();pintaDisp();if(!DISP)pideDisp();
 $('dispb').addEventListener('click',pideDisp);
 $('dcan').addEventListener('click',function(){$('dmodal').hidden=true});
 $('dform').addEventListener('submit',function(e){e.preventDefault();var n=$('dnom').value.trim().slice(0,40);if(!n){$('dnom').focus();return}
