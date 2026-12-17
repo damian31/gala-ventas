@@ -4,4 +4,4 @@
  * (la que termina en /exec). Ejemplo:
  *   window.GALA_API_URL = 'https://script.google.com/macros/s/AKfy.../exec';
  */
-window.GALA_API_URL = 'PEGA_AQUI_LA_URL_DE_APPS_SCRIPT';
+window.GALA_API_URL = 'https://script.google.com/macros/s/AKfycbz7Nu6UTFQ54BQJf3OV_8w6-Q9gn1Ob0pGlc8dWcjeVA3cvABuI8nGpAS12TSsd9QPXyQ/exec';
