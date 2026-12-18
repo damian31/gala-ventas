@@ -209,10 +209,11 @@ tfoot td{font-weight:800;border-bottom:0}
   <div class="ctop"><div><h2>Productos</h2><div class="nota">También puedes capturarlos directo en la pestaña "Productos" de la hoja de Google.</div></div></div>
   <div class="fila">
     <input id="pNom" placeholder="Producto (ej. modelo y color)" autocomplete="off">
+    <select id="pVen" aria-label="Vendedor dueño del producto" style="flex:0 1 180px;min-height:48px;border:1px solid var(--line);border-radius:12px;padding:0 12px;font:inherit;font-size:16px;background:#fff"></select>
     <input id="pPre" type="number" inputmode="decimal" min="0" step="0.01" placeholder="Precio" style="flex:0 1 150px">
     <button id="pAdd" class="prim" style="flex:0 0 auto">Agregar producto</button>
   </div>
-  <div class="scroll"><table><thead><tr><th>Producto</th><th class="n">Precio</th><th></th></tr></thead><tbody id="pList"></tbody></table></div>
+  <div class="scroll"><table><thead><tr><th>Producto</th><th>Vendedor</th><th class="n">Precio</th><th></th></tr></thead><tbody id="pList"></tbody></table></div>
 </section>
 </main>
 
@@ -333,9 +334,11 @@ $('mixFilas').addEventListener('click',function(e){var b=e.target.closest('[data
 $('vends').addEventListener('click',function(e){var b=e.target.closest('[data-v]');if(b){st.vend=b.dataset.v;pintaVenta()}});
 $('metodos').addEventListener('click',function(e){var b=e.target.closest('[data-m]');if(b){st.met=b.dataset.m;$('mixto').hidden=st.met!=='mixto';pintaVenta()}});
 $('prods').addEventListener('click',function(e){var b=e.target.closest('[data-i]');if(!b)return;var p=E.productos[+b.dataset.i];
-  agregaItem(p.nombre,p.precio)});
-function agregaItem(nombre,precio){if(!st.vend){toast('Primero elige quién vende');return}st.items.push({vendedor:st.vend,producto:nombre,talla:$('talla').value.trim(),precio:Math.round((+precio||0)*100)/100});$('talla').value='';
-  renderTicket();pintaVenta();toast('Agregado: '+nombre+' · '+st.vend);
+  agregaItem(p.nombre,p.precio,p.vendedor)});
+/* Si el producto tiene dueño (vendedor de esta sucursal), la venta se le asigna a él; si no, al vendedor elegido arriba */
+function agregaItem(nombre,precio,dueno){var vend=(dueno&&E.vendedores.indexOf(dueno)>=0)?dueno:st.vend;
+  if(!vend){toast('Primero elige quién vende');return}st.items.push({vendedor:vend,producto:nombre,talla:$('talla').value.trim(),precio:Math.round((+precio||0)*100)/100});$('talla').value='';
+  renderTicket();pintaVenta();toast('Agregado: '+nombre+' · '+vend);
   if(!(precio>0)){var ins=document.querySelectorAll('#ticket input');if(ins.length)ins[ins.length-1].focus()}}
 $('addLibre').addEventListener('click',function(){var n=$('prodLibre').value.trim();if(!n){$('prodLibre').focus();return}
   agregaItem(n,parseFloat($('precioLibre').value)||0);$('prodLibre').value='';$('precioLibre').value=''});
@@ -349,7 +352,8 @@ $('buscar').addEventListener('input',renderProds);
 
 
 function renderProds(){var s=$('buscar').value.trim().toLowerCase();var h='';
-  E.productos.forEach(function(p,i){if(!s||p.nombre.toLowerCase().indexOf(s)>=0)h+='<button class="opt" data-i="'+i+'">'+esc(p.nombre)+'<small>'+$$(p.precio)+'</small></button>'});
+  E.productos.forEach(function(p,i){if(p.vendedor&&E.vendedores.indexOf(p.vendedor)<0)return;   // producto de un vendedor de otra sucursal
+    if(!s||(p.nombre+' '+(p.vendedor||'')).toLowerCase().indexOf(s)>=0)h+='<button class="opt" data-i="'+i+'">'+esc(p.nombre)+'<small>'+(p.vendedor?esc(p.vendedor)+' · ':'')+$$(p.precio)+'</small></button>'});
   $('prods').innerHTML=h||'<div class="vacio">'+(E.productos.length?'Sin resultados.':'Aún no hay productos. Agrégalos en la pestaña Productos, o escribe el producto abajo.')+'</div>';pintaVenta()}
 function pintaVenta(){
   $('vends').innerHTML=E.vendedores.map(function(v){return '<button class="opt" data-v="'+esc(v)+'" aria-pressed="'+(v===st.vend)+'">'+esc(v)+'</button>'}).join('');
@@ -437,11 +441,13 @@ $('hList').addEventListener('click',function(e){var b=e.target.closest('[data-h]
     $('hVolver').onclick=function(){el.hidden=true;$('hList').hidden=false}})});
 
 /* ---- Productos ---- */
-function renderProdTab(){$('pList').innerHTML=E.productos.length?E.productos.map(function(p,i){return '<tr><td>'+esc(p.nombre)+'</td><td class="n">'+$$(p.precio)+'</td><td style="text-align:right"><button class="x" data-dp="'+i+'" aria-label="Quitar producto">✕</button></td></tr>'}).join(''):'<tr><td colspan="3" class="vacio">Sin productos todavía.</td></tr>'}
+function renderProdTab(){var act=$('pVen').value;
+  $('pVen').innerHTML='<option value="">Sin vendedor</option>'+E.vendedores.map(function(n){return '<option'+(n===act?' selected':'')+'>'+esc(n)+'</option>'}).join('');
+  $('pList').innerHTML=E.productos.length?E.productos.map(function(p,i){return '<tr><td>'+esc(p.nombre)+'</td><td>'+esc(p.vendedor||'—')+'</td><td class="n">'+$$(p.precio)+'</td><td style="text-align:right"><button class="x" data-dp="'+i+'" aria-label="Quitar producto">✕</button></td></tr>'}).join(''):'<tr><td colspan="4" class="vacio">Sin productos todavía.</td></tr>'}
 $('pAdd').addEventListener('click',function(){var n=$('pNom').value.trim(),p=parseFloat($('pPre').value)||0;if(!n){toast('Escribe el nombre del producto');return}
-  srv('agregarProducto',[n,p,SUC],function(est){$('pNom').value='';$('pPre').value='';toast('Producto agregado');aplica(est)})});
+  srv('agregarProducto',[n,p,SUC,$('pVen').value],function(est){$('pNom').value='';$('pPre').value='';toast('Producto agregado');aplica(est)})});
 $('pList').addEventListener('click',function(e){var b=e.target.closest('[data-dp]');if(!b)return;var p=E.productos[+b.dataset.dp];
-  confirmar('¿Quitar '+p.nombre+' de la lista? Las ventas ya hechas no cambian.',function(){srv('borrarProducto',[p.nombre,SUC],aplica)})});
+  confirmar('¿Quitar '+p.nombre+' de la lista? Las ventas ya hechas no cambian.',function(){srv('borrarProducto',[p.nombre,SUC,p.vendedor||''],aplica)})});
 
 function renderTodo(){$('hoy').textContent=fLarga(E.hoy||ahora().fecha);renderPend();renderProds();renderHoyV();renderAviso();renderProdTab();
   if(st.tab==='corte')renderCorte();if(st.tab==='historial'&&$('hDet').hidden)renderHist()}
